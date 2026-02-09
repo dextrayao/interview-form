@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>酷客創藝 - 應徵者資料表</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700;900&display=swap');
+        
+        body { 
+            font-family: 'Noto Sans TC', sans-serif; 
+            background: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%);
+            color: #1e293b;
+        }
+
+        .glass-card {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.5);
+        }
+
+        .step-content { display: none; }
+        .step-content.active { display: block; animation: slideUp 0.4s ease-out; }
+
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .input-focus {
+            transition: all 0.2s;
+        }
+        .input-focus:focus {
+            border-color: #4f46e5;
+            box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.1);
+        }
+
+        .custom-scrollbar::-webkit-scrollbar { width: 5px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+
+        .btn-gradient {
+            background: linear-gradient(90deg, #4f46e5 0%, #6366f1 100%);
+        }
+
+        @media print { .no-print { display: none !important; } }
+    </style>
+
+    <!-- Firebase SDKs -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, serverTimestamp, query, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'cook-creative-interview';
+
+        let currentUser = null;
+        let isSaving = false;
+
+        onAuthStateChanged(auth, (user) => { currentUser = user; });
+        const initAuth = async () => {
+            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                await signInWithCustomToken(auth, __initial_auth_token);
+            } else {
+                await signInAnonymously(auth);
+            }
+        };
+        initAuth();
+
+        window.saveData = async (data) => {
+            if (!currentUser || isSaving) return;
+            isSaving = true;
+            showToast("正在加密傳輸中...", "info");
+
+            try {
+                const candidatesCol = collection(db, 'artifacts', appId, 'public', 'data', 'candidates');
+                await addDoc(candidatesCol, { ...data, submittedAt: serverTimestamp(), uid: currentUser.uid });
+                showToast("提交完成，我們將盡快聯繫您！", "success");
+                setTimeout(() => location.reload(), 2500);
+            } catch (e) {
+                showToast("提交失敗，請檢查連線", "error");
+            } finally { isSaving = false; }
+        };
+
+        window.fetchList = () => {
+            if (!currentUser) return;
+            const q = collection(db, 'artifacts', appId, 'public', 'data', 'candidates');
+            onSnapshot(q, (snapshot) => {
+                const list = [];
+                snapshot.forEach(doc => list.push({ id: doc.id, ...doc.data() }));
+                renderAdmin(list);
+            });
+        };
+    </script>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+
+    <div id="toast" class="toast fixed top-10 left-1/2 -translate-x-1/2 z-[2000] px-6 py-3 rounded-full text-white font-bold opacity-0 transition-all pointer-events-none shadow-2xl"></div>
+
+    <div class="w-full max-w-3xl glass-card rounded-3xl overflow-hidden shadow-2xl flex flex-col h-[90vh]">
+        
+        <!-- 表單視窗 -->
+        <div id="form-ui" class="flex flex-col h-full">
+            <!-- Header -->
+            <div class="p-8 bg-slate-900 text-white shrink-0 relative">
+                <div class="flex justify-between items-end">
+                    <div>
+                        <h1 class="text-3xl font-black tracking-tighter">COOK CREATIVE</h1>
+                        <p class="text-indigo-400 font-medium text-sm mt-1 uppercase tracking-widest">Candidate Information</p>
+                    </div>
+                    <button onclick="openAdmin()" class="text-[10px] text-slate-500 hover:text-white transition-colors">STAFF ONLY</button>
+                </div>
+                
+                <!-- Progress -->
+                <div class="mt-8 flex items-center gap-2">
+                    <div id="progress-bar" class="h-1.5 bg-indigo-500 transition-all duration-500 rounded-full" style="width: 16.66%"></div>
+                    <span id="step-count" class="text-xs font-mono text-slate-400">01 / 06</span>
+                </div>
+            </div>
+
+            <!-- Body -->
+            <div class="flex-1 overflow-y-auto p-8 custom-scrollbar" id="form-body">
+                <form id="mainForm" class="space-y-6">
+                    
+                    <!-- Step 0: Basic -->
+                    <div id="step-0" class="step-content active">
+                        <div class="mb-8"><h2 class="text-2xl font-bold">基本資料</h2><p class="text-slate-400 text-sm">請填寫您的聯絡方式與住址。</p></div>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div><label class="block text-sm font-bold text-slate-700 mb-2">姓名 *</label><input type="text" name="name" required class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl input-focus"></div>
+                            <div><label class="block text-sm font-bold text-slate-700 mb-2">性別</label>
+                                <div class="flex gap-4 p-3 bg-slate-50 border border-slate-200 rounded-xl">
+                                    <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="gender" value="男" checked class="accent-indigo-600"> 男</label>
+                                    <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="gender" value="女" class="accent-indigo-600"> 女</label>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
+                            <div><label class="block text-sm font-bold text-slate-700 mb-2">出生日期 *</label><input type="date" name="dob" required class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl input-focus"></div>
+                            <div><label class="block text-sm font-bold text-slate-700 mb-2">聯絡電話 *</label><input type="tel" name="phone" required placeholder="09XX-XXXXXX" class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl input-focus"></div>
+                        </div>
+                        <div class="mt-6"><label class="block text-sm font-bold text-slate-700 mb-2">電子郵件 *</label><input type="email" name="email" required class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl input-focus"></div>
+                        
+                        <div class="mt-6 border-t pt-6">
+                            <label class="block text-sm font-bold text-slate-700 mb-2">通訊地址</label>
+                            <div class="grid grid-cols-2 gap-4">
+                                <select id="citySelect" name="addr_city" class="p-3 bg-slate-50 border border-slate-200 rounded-xl input-focus" onchange="loadDistricts(this.value)"></select>
+                                <select id="distSelect" name="addr_dist" class="p-3 bg-slate-50 border border-slate-200 rounded-xl input-focus"></select>
+                            </div>
+                            <input type="text" name="addr_detail" placeholder="詳細巷弄地址" class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl input-focus mt-3">
+                        </div>
+                    </div>
+
+                    <!-- Step 1: Edu -->
+                    <div id="step-1" class="step-content">
+                        <div class="mb-8"><h2 class="text-2xl font-bold">學歷資訊</h2><p class="text-slate-400 text-sm">您的求學階段與主修科目。</p></div>
+                        <div class="grid grid-cols-2 gap-6">
+                            <div><label class="block text-sm font-bold text-slate-700 mb-2">最高學歷</label>
+                                <select name="edu_level" class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl input-focus">
+                                    <option>大學</option><option>碩士</option><option>博士</option><option>高中/職</option><option>專科</option>
+                                </select>
+                            </div>
+                            <div><label class="block text-sm font-bold text-slate-700 mb-2">狀態</label>
+                                <select name="edu_status" class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl input-focus">
+                                    <option>畢業</option><option>肄業</option><option>在學中</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="mt-6"><label class="block text-sm font-bold text-slate-700 mb-2">畢業學校</label><input type="text" name="edu_school" placeholder="例如：國立台灣大學" class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl input-focus"></div>
+                        <div class="mt-6"><label class="block text-sm font-bold text-slate-700 mb-2">科系／主修</label><input type="text" name="edu_major" placeholder="例如：視覺傳達設計學系" class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl input-focus"></div>
+                    </div>
+
+                    <!-- Step 2: Work -->
+                    <div id="step-2" class="step-content">
+                        <div class="mb-8"><h2 class="text-2xl font-bold">工作經驗</h2><p class="text-slate-400 text-sm">過去的專業實踐。</p></div>
+                        <div id="exp-list" class="space-y-6">
+                            <div class="p-6 bg-slate-50 rounded-2xl border border-slate-200 relative">
+                                <div class="grid grid-cols-2 gap-4">
+                                    <input type="text" name="exp_comp[]" placeholder="公司名稱" class="w-full p-3 border border-slate-200 rounded-xl text-sm">
+                                    <input type="text" name="exp_title[]" placeholder="職稱" class="w-full p-3 border border-slate-200 rounded-xl text-sm">
+                                </div>
+                                <div class="grid grid-cols-2 gap-4 mt-3">
+                                    <div><label class="text-[10px] text-slate-400 ml-1">上班日</label><input type="date" name="exp_start[]" class="w-full p-2 border border-slate-200 rounded-xl text-sm"></div>
+                                    <div><label class="text-[10px] text-slate-400 ml-1">離職日</label><input type="date" name="exp_end[]" class="w-full p-2 border border-slate-200 rounded-xl text-sm"></div>
+                                </div>
+                                <div class="mt-4">
+                                    <label class="text-xs font-bold text-slate-600">主要職責</label>
+                                    <select name="exp_duty_sel[]" class="w-full p-3 border border-slate-200 rounded-xl text-sm mt-1" onchange="toggleDuty(this)">
+                                        <option value="">請選擇或自填</option>
+                                        <option>視覺規劃與設計執行</option>
+                                        <option>影片後製與特效合成</option>
+                                        <option>社群媒體內容經營與企劃</option>
+                                        <option>品牌形象建立與廣告推廣</option>
+                                        <option>專案開發與客戶關係維護</option>
+                                        <option value="其他">其他 (自行輸入)</option>
+                                    </select>
+                                    <textarea name="exp_duty_txt[]" class="hidden w-full p-3 border border-slate-200 rounded-xl text-sm mt-2 min-h-[80px]" placeholder="請詳述工作職責..."></textarea>
+                                </div>
+                            </div>
+                        </div>
+                        <button type="button" onclick="addExp()" class="mt-4 text-indigo-600 font-bold flex items-center gap-1 hover:text-indigo-800 transition-colors">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg> 增加一筆工作經歷
+                        </button>
+                    </div>
+
+                    <!-- Step 3: Skills -->
+                    <div id="step-3" class="step-content">
+                        <div class="mb-8"><h2 class="text-2xl font-bold">專長與技能</h2><p class="text-slate-400 text-sm">您的軟硬體實力與語言能力。</p></div>
+                        
+                        <div>
+                            <label class="block text-sm font-bold text-slate-700 mb-3">電腦軟體 (可複選)</label>
+                            <div class="grid grid-cols-2 sm:grid-cols-3 gap-y-4 gap-x-2 bg-slate-50 p-6 rounded-2xl">
+                                <div class="space-y-2">
+                                    <p class="text-[10px] text-indigo-500 font-black uppercase tracking-tighter">Design</p>
+                                    <label class="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" name="skills" value="Photoshop"> PS</label>
+                                    <label class="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" name="skills" value="Illustrator"> AI</label>
+                                    <label class="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" name="skills" value="InDesign"> ID</label>
+                                    <label class="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" name="skills" value="Lightroom"> LR</label>
+                                </div>
+                                <div class="space-y-2">
+                                    <p class="text-[10px] text-indigo-500 font-black uppercase tracking-tighter">Video & 3D</p>
+                                    <label class="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" name="skills" value="Premiere"> PR</label>
+                                    <label class="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" name="skills" value="After Effects"> AE</label>
+                                    <label class="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" name="skills" value="Final Cut Pro"> FCPX</label>
+                                    <label class="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" name="skills" value="DaVinci"> DaVinci</label>
+                                    <label class="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" name="skills" value="Blender"> Blender</label>
+                                </div>
+                                <div class="space-y-2">
+                                    <p class="text-[10px] text-indigo-500 font-black uppercase tracking-tighter">Mac & Office</p>
+                                    <label class="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" name="skills" value="Keynote"> Keynote</label>
+                                    <label class="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" name="skills" value="Excel"> Excel</label>
+                                    <label class="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" name="skills" value="PowerPoint"> PPT</label>
+                                </div>
+                            </div>
+                            <input type="text" name="skills_other" placeholder="其他軟體 (例如：Cinema 4D, Figma...)" class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl mt-3 text-sm">
+                        </div>
+
+                        <div class="mt-8">
+                            <label class="block text-sm font-bold text-slate-700 mb-3">語言能力</label>
+                            <div class="grid grid-cols-2 gap-3">
+                                <label class="flex items-center gap-2 p-3 bg-slate-50 rounded-xl border border-slate-200 text-sm cursor-pointer"><input type="checkbox" name="langs" value="中文"> 中文 (母語)</label>
+                                <label class="flex items-center gap-2 p-3 bg-slate-50 rounded-xl border border-slate-200 text-sm cursor-pointer"><input type="checkbox" name="langs" value="英文"> 英文</label>
+                                <label class="flex items-center gap-2 p-3 bg-slate-50 rounded-xl border border-slate-200 text-sm cursor-pointer"><input type="checkbox" name="langs" value="日文"> 日文</label>
+                                <input type="text" name="langs_other" placeholder="其他自填 (例如：韓文, 台語...)" class="p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm">
+                            </div>
+                        </div>
+
+                        <div class="mt-8">
+                            <label class="block text-sm font-bold text-slate-700 mb-2">其他專長</label>
+                            <textarea name="other_sp" class="w-full p-4 bg-slate-50 border border-slate-200 rounded-2xl min-h-[100px] text-sm" placeholder="例如：專業攝影、手繪、企劃提案、活動主持..."></textarea>
+                        </div>
+                    </div>
+
+                    <!-- Step 4: Apply -->
+                    <div id="step-4" class="step-content">
+                        <div class="mb-8"><h2 class="text-2xl font-bold">應徵職位</h2><p class="text-slate-400 text-sm">您在酷客創藝感興趣的領域。</p></div>
+                        <div class="mb-4">
+                            <label class="block text-sm font-bold text-slate-700 mb-2">應徵職務 *</label>
+                            <select name="apply_pos" required class="w-full p-4 bg-slate-50 border border-slate-200 rounded-2xl input-focus">
+                                <option value="">請選擇職位</option>
+                                <optgroup label="創意設計組">
+                                    <option>資深平面設計師</option>
+                                    <option>視覺藝術指導</option>
+                                    <option>多媒體設計師</option>
+                                </optgroup>
+                                <optgroup label="影像製作組">
+                                    <option>多媒體剪輯師</option>
+                                    <option>動態攝影師</option>
+                                    <option>後製特效師</option>
+                                    <option>3D動畫師</option>
+                                </optgroup>
+                                <optgroup label="行銷企劃組">
+                                    <option>社群行銷專員</option>
+                                    <option>品牌企劃經理</option>
+                                    <option>廣告投放師</option>
+                                </optgroup>
+                                <optgroup label="管理行政組">
+                                    <option>專案經理 (PM)</option>
+                                    <option>行政管理助理</option>
+                                    <option>商務開發經理 (BD)</option>
+                                </optgroup>
+                                <option value="其他">其他 (自行填寫於下方)</option>
+                            </select>
+                        </div>
+                        <input type="text" name="apply_pos_other" placeholder="若選擇其他，請在此註明職位" class="w-full p-4 bg-slate-50 border border-slate-200 rounded-2xl input-focus">
+                        
+                        <div class="grid grid-cols-2 gap-6 mt-6">
+                            <div><label class="block text-sm font-bold text-slate-700 mb-2">期望薪資</label><input type="text" name="salary" placeholder="例如：面議 / 40,000" class="w-full p-4 bg-slate-50 border border-slate-200 rounded-2xl input-focus"></div>
+                            <div><label class="block text-sm font-bold text-slate-700 mb-2">可到職日期</label><input type="date" name="start_date" class="w-full p-4 bg-slate-50 border border-slate-200 rounded-2xl input-focus"></div>
+                        </div>
+                    </div>
+
+                    <!-- Step 5: Emergency -->
+                    <div id="step-5" class="step-content">
+                        <div class="mb-8"><h2 class="text-2xl font-bold">緊急聯絡人</h2><p class="text-slate-400 text-sm">最後一個步驟。</p></div>
+                        <div class="grid grid-cols-2 gap-6">
+                            <div><label class="block text-sm font-bold text-slate-700 mb-2">姓名</label><input type="text" name="emg_name" class="w-full p-4 bg-slate-50 border border-slate-200 rounded-2xl input-focus"></div>
+                            <div><label class="block text-sm font-bold text-slate-700 mb-2">關係</label><input type="text" name="emg_rel" placeholder="例如：配偶、父子" class="w-full p-4 bg-slate-50 border border-slate-200 rounded-2xl input-focus"></div>
+                        </div>
+                        <div class="mt-6"><label class="block text-sm font-bold text-slate-700 mb-2">聯絡電話</label><input type="tel" name="emg_phone" class="w-full p-4 bg-slate-50 border border-slate-200 rounded-2xl input-focus"></div>
+                        
+                        <div class="mt-12 p-6 bg-indigo-50 rounded-3xl border border-indigo-100 flex gap-4">
+                            <div class="w-6 h-6 shrink-0 bg-indigo-500 rounded-full flex items-center justify-center text-white text-xs">!</div>
+                            <p class="text-xs text-indigo-700 leading-relaxed">
+                                本人保證上述資料均屬實。如有虛假或隱瞞情事，願受公司取消聘僱資格或解除勞動契約。本表資料僅供酷客創藝招募相關流程使用，並嚴格遵循隱私保護政策。
+                            </p>
+                        </div>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Footer -->
+            <div class="p-8 bg-slate-50 border-t border-slate-200 flex justify-between items-center shrink-0">
+                <button type="button" id="prevBtn" onclick="move(-1)" class="px-6 py-3 font-bold text-slate-400 hover:text-slate-600 transition-colors disabled:opacity-0" disabled>上一步</button>
+                <button type="button" id="nextBtn" onclick="move(1)" class="px-10 py-3 btn-gradient text-white font-black rounded-full shadow-xl shadow-indigo-200 hover:scale-105 active:scale-95 transition-all">下一步</button>
+                <button type="button" id="submitBtn" onclick="preSubmit()" class="hidden px-10 py-3 bg-indigo-900 text-white font-black rounded-full shadow-xl shadow-slate-200 hover:scale-105 active:scale-95 transition-all">確認提交</button>
+            </div>
+        </div>
+
+        <!-- 預覽/後台視窗 -->
+        <div id="admin-ui" class="hidden flex flex-col h-full bg-slate-50">
+            <div class="bg-slate-900 p-8 text-white flex justify-between items-center shrink-0">
+                <div><h1 class="text-2xl font-black tracking-tight">後台管理系統</h1><p class="text-xs text-slate-400">Cook Creative Admin Dashboard</p></div>
+                <button onclick="closeAdmin()" class="bg-slate-800 px-4 py-2 rounded-xl text-xs hover:bg-slate-700 transition-colors">回表單</button>
+            </div>
+            <div id="admin-list" class="flex-1 overflow-y-auto p-6 space-y-4 custom-scrollbar">
+                <div class="text-center py-20 text-slate-300">正在同步資料庫數據...</div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // 行政區數據簡化版 (完整版通常會引用外部 JSON)
+        const TW_DATA = {
+            "台北市": ["中正區", "大同區", "中山區", "萬華區", "信義區", "松山區", "大安區", "南港區", "北投區", "內湖區", "士林區", "文山區"],
+            "新北市": ["板橋區", "三重區", "中和區", "永和區", "新莊區", "新店區", "樹林區", "鶯歌區", "三峽區", "淡水區", "汐止區", "瑞芳區", "土城區", "蘆洲區", "五股區", "泰山區", "林口區", "深坑區", "石碇區", "坪林區", "三芝區", "石門區", "八里區", "平溪區", "雙溪區", "貢寮區", "金山區", "萬里區", "烏來區"],
+            "桃園市": ["桃園區", "中壢區", "大溪區", "楊梅區", "蘆竹區", "大園區", "龜山區", "八德區", "龍潭區", "平鎮區", "新屋區", "觀音區", "復興區"],
+            "台中市": ["中區", "東區", "南區", "西區", "北區", "北屯區", "西屯區", "南屯區", "太平區", "大里區", "霧峰區", "烏日區", "豐原區", "后里區", "石岡區", "東勢區", "和平區", "新社區", "潭子區", "大雅區", "神岡區", "大肚區", "沙鹿區", "龍井區", "梧棲區", "清水區", "大甲區", "外埔區", "大安區"],
+            "高雄市": ["新興區", "前金區", "苓雅區", "鹽埕區", "鼓山區", "旗津區", "前鎮區", "三民區", "楠梓區", "小港區", "左營區", "仁武區", "大社區", "岡山區", "路竹區", "阿蓮區", "田寮區", "燕巢區", "橋頭區", "梓官區", "彌陀區", "永安區", "湖內區", "鳳山區", "大寮區", "林園區", "鳥松區", "大樹區", "旗山區", "美濃區", "六龜區", "內門區", "杉林區", "甲仙區", "桃源區", "那瑪夏區", "茂林區", "茄萣區"]
+        };
+
+        let step = 0;
+        const total = 6;
+
+        function initAddress() {
+            const city = document.getElementById('citySelect');
+            city.innerHTML = '<option value="">請選擇城市</option>' + Object.keys(TW_DATA).map(c => `<option value="${c}">${c}</option>`).join('');
+            loadDistricts("");
+        }
+
+        function loadDistricts(cityName) {
+            const dist = document.getElementById('distSelect');
+            if (!cityName) {
+                dist.innerHTML = '<option value="">地區</option>';
+                return;
+            }
+            dist.innerHTML = TW_DATA[cityName].map(d => `<option value="${d}">${d}</option>`).join('');
+        }
+
+        function move(dir) {
+            const formBody = document.getElementById('form-body');
+            
+            // 檢查必填 (只限下一步)
+            if (dir === 1) {
+                const requireds = document.getElementById(`step-${step}`).querySelectorAll('[required]');
+                let fail = false;
+                requireds.forEach(r => {
+                    if (!r.value) { fail = true; r.classList.add('border-rose-500', 'bg-rose-50'); }
+                    else { r.classList.remove('border-rose-500', 'bg-rose-50'); }
+                });
+                if (fail) { showToast("請完整填寫星號 (*) 必填項目", "error"); return; }
+            }
+
+            step += dir;
+            document.querySelectorAll('.step-content').forEach((el, i) => el.classList.toggle('active', i === step));
+            
+            // UI 更新
+            document.getElementById('progress-bar').style.width = ((step + 1) / total * 100) + '%';
+            document.getElementById('step-count').innerText = `${String(step + 1).padStart(2, '0')} / 06`;
+            document.getElementById('prevBtn').disabled = step === 0;
+            
+            if (step === total - 1) {
+                document.getElementById('nextBtn').classList.add('hidden');
+                document.getElementById('submitBtn').classList.remove('hidden');
+            } else {
+                document.getElementById('nextBtn').classList.remove('hidden');
+                document.getElementById('submitBtn').classList.add('hidden');
+            }
+            formBody.scrollTop = 0;
+        }
+
+        function toggleDuty(sel) {
+            const txt = sel.nextElementSibling;
+            txt.classList.toggle('hidden', sel.value !== '其他');
+        }
+
+        function addExp() {
+            const list = document.getElementById('exp-list');
+            const clone = list.firstElementChild.cloneNode(true);
+            clone.querySelectorAll('input, textarea').forEach(i => i.value = "");
+            clone.querySelector('textarea').classList.add('hidden');
+            list.appendChild(clone);
+        }
+
+        function preSubmit() {
+            const fd = new FormData(document.getElementById('mainForm'));
+            const data = {};
+            
+            fd.forEach((v, k) => {
+                if (k.includes('[]') || ['skills', 'langs'].includes(k)) {
+                    const key = k.replace('[]', '');
+                    if (!data[key]) data[key] = [];
+                    if (v) data[key].push(v);
+                } else {
+                    data[k] = v;
+                }
+            });
+
+            window.saveData(data);
+        }
+
+        function openAdmin() {
+            const p = prompt("ACCESS DENIED. PLEASE ENTER AUTH CODE:");
+            if (p === 'cook') {
+                document.getElementById('form-ui').classList.add('hidden');
+                document.getElementById('admin-ui').classList.remove('hidden');
+                window.fetchList();
+            } else if (p !== null) {
+                alert("INVALID CODE.");
+            }
+        }
+
+        function closeAdmin() { location.reload(); }
+
+        function renderAdmin(list) {
+            const container = document.getElementById('admin-list');
+            if (!list.length) { container.innerHTML = '<div class="text-center py-20 text-slate-400">NO RECORDS FOUND.</div>'; return; }
+            
+            container.innerHTML = list.sort((a,b) => (b.submittedAt?.seconds || 0) - (a.submittedAt?.seconds || 0)).map(item => `
+                <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 hover:shadow-md transition-shadow">
+                    <div class="flex justify-between items-start">
+                        <div>
+                            <span class="text-[10px] bg-indigo-50 text-indigo-600 px-3 py-1 rounded-full font-black uppercase">${item.apply_pos}</span>
+                            <h3 class="text-xl font-bold text-slate-800 mt-2">${item.name}</h3>
+                        </div>
+                        <p class="text-[10px] text-slate-400 font-mono">${item.submittedAt ? new Date(item.submittedAt.seconds * 1000).toLocaleString() : 'SYNCING'}</p>
+                    </div>
+                    <div class="mt-4 grid grid-cols-2 md:grid-cols-4 gap-4 text-xs text-slate-500">
+                        <div class="bg-slate-50 p-3 rounded-xl border border-slate-100">
+                            <p class="text-[10px] text-slate-300 font-bold mb-1">PHONE</p>
+                            <p class="text-slate-700">${item.phone}</p>
+                        </div>
+                        <div class="bg-slate-50 p-3 rounded-xl border border-slate-100">
+                            <p class="text-[10px] text-slate-300 font-bold mb-1">LOCATION</p>
+                            <p class="text-slate-700">${item.addr_city}</p>
+                        </div>
+                        <div class="bg-slate-50 p-3 rounded-xl border border-slate-100">
+                            <p class="text-[10px] text-slate-300 font-bold mb-1">EDU</p>
+                            <p class="text-slate-700 truncate">${item.edu_school}</p>
+                        </div>
+                        <div class="bg-slate-50 p-3 rounded-xl border border-slate-100">
+                            <p class="text-[10px] text-slate-300 font-bold mb-1">SALARY</p>
+                            <p class="text-slate-700">${item.salary}</p>
+                        </div>
+                    </div>
+                    <div class="mt-4 flex flex-wrap gap-1">
+                        ${(item.skills || []).map(s => `<span class="px-2 py-0.5 bg-slate-100 rounded text-[9px] text-slate-500 font-bold">${s}</span>`).join('')}
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function showToast(msg, type) {
+            const t = document.getElementById('toast');
+            t.innerText = msg;
+            t.style.backgroundColor = type === 'success' ? '#10b981' : type === 'error' ? '#ef4444' : '#6366f1';
+            t.classList.add('opacity-100', 'translate-y-4');
+            setTimeout(() => t.classList.remove('opacity-100', 'translate-y-4'), 3000);
+        }
+
+        initAddress();
+    </script>
+</body>
+</html>
